@@ -14,21 +14,21 @@ workflows:
         - 'nixbuild/nix-quick-install-action@v36'
         - 'rui314/setup-mold@main'
         - 'taiki-e/install-action@v2.90.1'
-        - 'useblacksmith/checkout@v1.8.2'
+        - 'useblacksmith/checkout@v1.8.3'
     '.github/workflows/coverage.yml':
         - 'actions-rust-lang/setup-rust-toolchain@v2.0.0'
         - 'codecov/codecov-action@v7.1.1'
         - 'nicknovitski/nix-develop@v1.2.1'
         - 'nixbuild/nix-quick-install-action@v36'
         - 'taiki-e/install-action@v2.90.1'
-        - 'useblacksmith/checkout@v1.8.2'
+        - 'useblacksmith/checkout@v1.8.3'
     '.github/workflows/labeler.yml':
         - 'actions/labeler@v7'
         - 'useblacksmith/checkout@v1'
     '.github/workflows/lint.yml':
         - 'actions-rust-lang/setup-rust-toolchain@v2.0.0'
         - 'giraffate/clippy-action@v1.0.1'
-        - 'useblacksmith/checkout@v1.8.2'
+        - 'useblacksmith/checkout@v1.8.3'
         - 'x52dev/actions@8dc0274800321d780097bc9b3b1ffa9f8dfb1e8b'
         - 'x52dev/actions@ce4829ef066791391e15fe72657179ca75d09e0f'
         - 'x52dev/actions@main'
@@ -176,9 +176,9 @@ dependencies:
         commit: 'sha1-2b9fe87d796feea153b455ec2f3125b471a7b0e7'
         owner_id: 156274793
         repo_id: 1107788336
-    'useblacksmith/checkout@v1.8.2':
-        ref: 'v1.8.2'
-        commit: 'sha1-2b9fe87d796feea153b455ec2f3125b471a7b0e7'
+    'useblacksmith/checkout@v1.8.3':
+        ref: 'v1.8.3'
+        commit: 'sha1-75c49b6ed30ce59336e9252425796cfcfac155f8'
         owner_id: 156274793
         repo_id: 1107788336
     'x52dev/actions@8dc0274800321d780097bc9b3b1ffa9f8dfb1e8b':
