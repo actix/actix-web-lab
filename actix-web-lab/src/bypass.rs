@@ -30,7 +30,7 @@ use regex::Regex;
 /// ```
 /// use actix_web::{App, middleware::DefaultHeaders};
 /// use actix_web_lab::middleware::{Bypass, MiddlewareExt as _};
-/// use lazy_regex::regex;
+/// use regex::regex;
 ///
 /// // Using the extension trait:
 /// let _app = App::new().wrap(
@@ -64,7 +64,7 @@ impl<M> Bypass<M> {
 
     /// Bypasses the wrapped middleware for requests whose path matches `regex`.
     ///
-    /// This method accepts `&Regex`, so it works directly with `lazy_regex::regex!` as well as
+    /// This method accepts `&Regex`, so it works directly with [`regex::regex!`] as well as
     /// borrowed [`Regex`] values.
     ///
     /// Call this method multiple times to register additional patterns. The wrapped middleware is
@@ -75,7 +75,7 @@ impl<M> Bypass<M> {
     /// ```
     /// use actix_web::{App, middleware::Logger};
     /// use actix_web_lab::middleware::MiddlewareExt as _;
-    /// use lazy_regex::regex;
+    /// use regex::regex;
     ///
     /// let _app = App::new().wrap(
     ///     Logger::default()
@@ -189,8 +189,6 @@ where
 
 #[cfg(test)]
 mod tests {
-    use std::sync::LazyLock;
-
     use actix_web::{
         App, Error, HttpResponse,
         body::MessageBody,
@@ -198,14 +196,13 @@ mod tests {
         middleware::{Compat, DefaultHeaders, Logger, Next, from_fn},
         test, web,
     };
+    use regex::regex;
     use static_assertions::assert_impl_all;
 
     use super::*;
     use crate::middleware::{MiddlewareExt as _, RedirectHttps};
 
     assert_impl_all!(Bypass<RedirectHttps>: Clone, Send, Sync, std::fmt::Debug);
-
-    static HEALTH_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/health$").unwrap());
 
     #[actix_web::test]
     async fn bypasses_matching_path_and_applies_to_others() {
@@ -215,7 +212,7 @@ mod tests {
                     DefaultHeaders::new()
                         .add(("x-wrapped", "yes"))
                         .bypass()
-                        .paths_matching(&HEALTH_RE),
+                        .paths_matching(regex!(r"^/health$")),
                 )
                 .route("/health", web::get().to(|| async { "ok" }))
                 .route("/api", web::get().to(|| async { "data" })),
@@ -241,7 +238,7 @@ mod tests {
                     DefaultHeaders::new()
                         .add(("x-wrapped", "yes"))
                         .bypass()
-                        .paths_matching(&HEALTH_RE),
+                        .paths_matching(regex!(r"^/health$")),
                 )
                 .route("/health", web::get().to(|| async { "ok" })),
         )
@@ -257,16 +254,13 @@ mod tests {
 
     #[actix_web::test]
     async fn multiple_patterns_use_or_semantics() {
-        let ready_re = Regex::new(r"^/ready$").unwrap();
-        let metrics_re = Regex::new(r"^/metrics(?:/.*)?$").unwrap();
-
         let app = test::init_service(
             App::new()
                 .wrap(
                     Bypass::new(DefaultHeaders::new().add(("x-wrapped", "yes")))
-                        .paths_matching(&HEALTH_RE)
-                        .paths_matching(&ready_re)
-                        .paths_matching(&metrics_re),
+                        .paths_matching(regex!(r"^/health$"))
+                        .paths_matching(regex!(r"^/ready$"))
+                        .paths_matching(regex!(r"^/metrics(?:/.*)?$")),
                 )
                 .default_service(web::to(HttpResponse::Ok)),
         )
@@ -310,7 +304,11 @@ mod tests {
     async fn bypasses_short_circuiting_middleware() {
         let app = test::init_service(
             App::new()
-                .wrap(RedirectHttps::default().bypass().paths_matching(&HEALTH_RE))
+                .wrap(
+                    RedirectHttps::default()
+                        .bypass()
+                        .paths_matching(regex!(r"^/health$")),
+                )
                 .route("/health", web::get().to(|| async { "ok" }))
                 .route("/app", web::get().to(|| async { "app" })),
         )
@@ -346,16 +344,20 @@ mod tests {
             Ok(res)
         }
 
-        let public_re = Regex::new(r"^/api/public$").unwrap();
-
         let app = test::init_service(
             App::new()
                 .wrap(Compat::new(
-                    Logger::default().bypass().paths_matching(&HEALTH_RE),
+                    Logger::default()
+                        .bypass()
+                        .paths_matching(regex!(r"^/health$")),
                 ))
                 .service(
                     web::scope("/api")
-                        .wrap(from_fn(tag_response).bypass().paths_matching(&public_re))
+                        .wrap(
+                            from_fn(tag_response)
+                                .bypass()
+                                .paths_matching(regex!(r"^/api/public$")),
+                        )
                         .route("/public", web::get().to(|| async { "public" }))
                         .route("/private", web::get().to(|| async { "private" })),
                 ),

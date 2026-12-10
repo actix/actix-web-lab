@@ -9,7 +9,7 @@ use crate::bypass::Bypass;
 /// ```
 /// use actix_web::{App, middleware::Logger};
 /// use actix_web_lab::middleware::MiddlewareExt as _;
-/// use lazy_regex::regex;
+/// use regex::regex;
 ///
 /// let app = App::new().wrap(
 ///     Logger::default()
