@@ -32,6 +32,7 @@ allowed_external_types = [
   "futures_core::*",
   "http::*",
   "mime::*",
+  "regex::*",
   "serde_core::*",
   "serde_json::*",
   "tokio::*",
@@ -66,7 +67,7 @@ itertools = "0.15"
 local-channel = "0.1"
 mime = "0.3"
 pin-project-lite = "0.2.16"
-regex = "1.11.0"
+regex = "1.13"
 russe = "0.3"
 serde = "1"
 serde_html_form = "0.4"

@@ -25,6 +25,7 @@
 mod body_async_write;
 mod body_channel;
 mod body_limit;
+mod bypass;
 mod bytes;
 mod cache_control;
 mod catch_panic;
@@ -44,6 +45,7 @@ mod lazy_data;
 mod lazy_data_shared;
 mod load_shed;
 mod local_data;
+mod middleware_ext;
 mod middleware_map_response;
 mod middleware_map_response_body;
 #[cfg(feature = "msgpack")]
