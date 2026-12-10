@@ -3,6 +3,7 @@
 //! Analogous to the `middleware` module in Actix Web.
 
 pub use crate::{
+    bypass::{Bypass, BypassService, MiddlewareExt},
     catch_panic::CatchPanic,
     condition_option::ConditionOption,
     err_handler::ErrorHandlers,

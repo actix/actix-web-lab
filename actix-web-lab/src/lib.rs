@@ -25,6 +25,7 @@
 mod body_async_write;
 mod body_channel;
 mod body_limit;
+mod bypass;
 mod bytes;
 mod cache_control;
 mod catch_panic;

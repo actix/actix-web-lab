@@ -32,6 +32,7 @@ allowed_external_types = [
   "futures_core::*",
   "http::*",
   "mime::*",
+  "regex::*",
   "serde_core::*",
   "serde_json::*",
   "tokio::*",
