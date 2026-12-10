@@ -9,11 +9,13 @@ use crate::bypass::Bypass;
 /// ```
 /// use actix_web::{App, middleware::Logger};
 /// use actix_web_lab::middleware::MiddlewareExt as _;
-/// use regex::Regex;
+/// use lazy_regex::regex;
 ///
-/// let health_re = Regex::new(r"^/health$").unwrap();
-///
-/// let app = App::new().wrap(Logger::default().bypass().paths_matching(&health_re));
+/// let app = App::new().wrap(
+///     Logger::default()
+///         .bypass()
+///         .paths_matching(regex!(r"^/health$")),
+/// );
 /// ```
 pub trait MiddlewareExt: Sized {
     /// Wraps this middleware in a [`Bypass`] builder.

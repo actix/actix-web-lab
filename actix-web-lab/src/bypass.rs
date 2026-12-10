@@ -30,23 +30,21 @@ use regex::Regex;
 /// ```
 /// use actix_web::{App, middleware::DefaultHeaders};
 /// use actix_web_lab::middleware::{Bypass, MiddlewareExt as _};
-/// use regex::Regex;
-///
-/// let health_re = Regex::new(r"^/(health|ready)$").unwrap();
-/// let metrics_re = Regex::new(r"^/metrics(?:/.*)?$").unwrap();
+/// use lazy_regex::regex;
 ///
 /// // Using the extension trait:
 /// let _app = App::new().wrap(
 ///     DefaultHeaders::new()
 ///         .add(("x-example", "1"))
 ///         .bypass()
-///         .paths_matching(&health_re)
-///         .paths_matching(&metrics_re),
+///         .paths_matching(regex!(r"^/(health|ready)$"))
+///         .paths_matching(regex!(r"^/metrics(?:/.*)?$")),
 /// );
 ///
 /// // Using Bypass::new directly:
 /// let _app = App::new().wrap(
-///     Bypass::new(DefaultHeaders::new().add(("x-example", "1"))).paths_matching(&health_re),
+///     Bypass::new(DefaultHeaders::new().add(("x-example", "1")))
+///         .paths_matching(regex!(r"^/health$")),
 /// );
 /// ```
 #[derive(Debug, Clone)]
@@ -66,11 +64,26 @@ impl<M> Bypass<M> {
 
     /// Bypasses the wrapped middleware for requests whose path matches `regex`.
     ///
-    /// This method accepts `&Regex`, so it works directly with static regex macros such as
-    /// `lazy_regex::regex!` as well as borrowed [`Regex`] values.
+    /// This method accepts `&Regex`, so it works directly with `lazy_regex::regex!` as well as
+    /// borrowed [`Regex`] values.
     ///
     /// Call this method multiple times to register additional patterns. The wrapped middleware is
     /// skipped if any registered pattern matches [`ServiceRequest::path`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use actix_web::{App, middleware::Logger};
+    /// use actix_web_lab::middleware::MiddlewareExt as _;
+    /// use lazy_regex::regex;
+    ///
+    /// let _app = App::new().wrap(
+    ///     Logger::default()
+    ///         .bypass()
+    ///         .paths_matching(regex!(r"^/health$"))
+    ///         .paths_matching(regex!(r"^/metrics(?:/.*)?$")),
+    /// );
+    /// ```
     pub fn paths_matching(mut self, regex: &Regex) -> Self {
         self.patterns.push(regex.clone());
         self
