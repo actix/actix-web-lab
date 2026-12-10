@@ -2,8 +2,12 @@
 
 ## Unreleased
 
-- Add `middleware::Bypass` and `middleware::MiddlewareExt::bypass()` to skip middleware on paths matching `regex::Regex` patterns.
-- Expect faster extraction of valid input with `Json`, `Query`, and `UrlEncodedForm`. These extractors now track the error path only when deserialization fails. Invalid input can take longer because it is parsed twice.
+## 0.30.1
+
+- Add `middleware::Bypass` type.
+- Add `middleware::MiddlewareExt` extension trait.
+- Add `middleware::MiddlewareExt::bypass()` to skip middleware on paths matching `regex::Regex` patterns.
+- Improve performance of `Json`, `Query`, and `UrlEncodedForm` extractors in success cases.
 
 ## 0.30.0
 

@@ -39,7 +39,7 @@
             pkgs.pkg-config
             pkgs.taplo
             pkgs.watchexec
-          ] ++ lib.optionals pkgs.stdenv.isDarwin [
+          ] ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
             pkgs.pkgsBuildHost.libiconv
           ];
 
