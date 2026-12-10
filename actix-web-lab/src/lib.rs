@@ -45,6 +45,7 @@ mod lazy_data;
 mod lazy_data_shared;
 mod load_shed;
 mod local_data;
+mod middleware_ext;
 mod middleware_map_response;
 mod middleware_map_response_body;
 #[cfg(feature = "msgpack")]
