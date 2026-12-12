@@ -38,6 +38,7 @@ mod csv;
 mod display_stream;
 mod err_handler;
 mod forwarded;
+mod group;
 mod host;
 mod infallible_body_stream;
 mod json;
