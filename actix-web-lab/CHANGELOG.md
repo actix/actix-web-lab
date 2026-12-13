@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Validate `CacheDirective` names and arguments. Preserve quoted extension values and escape quotes and backslashes when formatting.
-- Raise the minimum `actix-http` version to 3.22 to handle commas in quoted `Cache-Control` arguments.
+- Require `actix-http` 3.23 to preserve commas and UTF-8 in quoted `Cache-Control` arguments.
 
 ## 0.30.1
 

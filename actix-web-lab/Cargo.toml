@@ -50,7 +50,7 @@ spa = ["actix-files"]
 [dependencies]
 actix-web-lab-derive = { path = "../actix-web-lab-derive", version = "=0.30.0", optional = true }
 
-actix-http = "3.22"
+actix-http = "3.23"
 actix-router = "0.5"
 actix-service = "2"
 actix-web = { version = "4.15", default-features = false }

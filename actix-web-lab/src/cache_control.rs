@@ -2,11 +2,7 @@
 //!
 //! See [`CacheControl`] docs.
 
-use std::{
-    borrow::Cow,
-    fmt::{self, Write as _},
-    str,
-};
+use std::{fmt, str};
 
 use actix_http::{
     HttpMessage,
@@ -291,65 +287,12 @@ impl fmt::Display for CacheDirective {
 
             Extension(name, None) => name.as_str(),
             Extension(name, Some(arg)) => {
-                write!(f, "{name}=")?;
-                return fmt_argument(f, arg);
+                return write!(f, "{name}={}", header::display_parameter_value(arg));
             }
         };
 
         f.write_str(dir_str)
     }
-}
-
-// RFC 9110 §5.6.2
-fn is_token(value: &str) -> bool {
-    !value.is_empty()
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
-}
-
-fn fmt_argument(f: &mut fmt::Formatter<'_>, arg: &str) -> fmt::Result {
-    if is_token(arg) {
-        return f.write_str(arg);
-    }
-
-    f.write_char('"')?;
-
-    for ch in arg.chars() {
-        if matches!(ch, '"' | '\\') {
-            f.write_char('\\')?;
-        }
-
-        f.write_char(ch)?;
-    }
-
-    f.write_char('"')
-}
-
-fn parse_argument(arg: &str) -> Option<Cow<'_, str>> {
-    if is_token(arg) {
-        return Some(Cow::Borrowed(arg));
-    }
-
-    let inner = arg.strip_prefix('"')?.strip_suffix('"')?;
-    let mut chars = inner.chars();
-    let mut value = String::with_capacity(inner.len());
-
-    while let Some(ch) = chars.next() {
-        let ch = match ch {
-            '"' => return None,
-            '\\' => chars.next()?,
-            ch => ch,
-        };
-
-        if ch.is_ascii_control() && ch != '\t' {
-            return None;
-        }
-
-        value.push(ch);
-    }
-
-    Some(Cow::Owned(value))
 }
 
 impl str::FromStr for CacheDirective {
@@ -376,8 +319,8 @@ impl str::FromStr for CacheDirective {
             "stale-if-error" => Ok(StaleIfError),
 
             _ => match dir.split_once('=') {
-                Some((name, arg)) if is_token(name) => {
-                    let arg = parse_argument(arg).ok_or(None)?;
+                Some((name, arg)) if header::is_token(name.as_bytes()) => {
+                    let arg = header::parse_parameter_value(arg).ok_or(None)?;
 
                     match name {
                         "max-age" => arg.parse().map(MaxAge).map_err(Some),
@@ -387,7 +330,7 @@ impl str::FromStr for CacheDirective {
                         _ => Ok(Extension(name.to_owned(), Some(arg.into_owned()))),
                     }
                 }
-                None if is_token(dir) => Ok(Extension(dir.to_owned(), None)),
+                None if header::is_token(dir.as_bytes()) => Ok(Extension(dir.to_owned(), None)),
                 _ => Err(None),
             },
         }
@@ -502,6 +445,15 @@ crate::test::header_test_module! {
             Some(CacheControl(vec![
                 CacheDirective::Extension("example".to_owned(), Some("a,b".to_owned())),
                 CacheDirective::Private,
+            ]))
+        );
+
+        header_round_trip_test!(
+            quoted_utf8_and_escapes,
+            [r#"example="\"\\é\\\",b", immutable"#.as_bytes()],
+            Some(CacheControl(vec![
+                CacheDirective::Extension("example".to_owned(), Some("\"\\é\\\",b".to_owned())),
+                CacheDirective::Immutable,
             ]))
         );
 
