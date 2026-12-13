@@ -2,7 +2,11 @@
 //!
 //! See [`CacheControl`] docs.
 
-use std::{fmt, str};
+use std::{
+    borrow::Cow,
+    fmt::{self, Write as _},
+    str,
+};
 
 use actix_http::{
     HttpMessage,
@@ -256,7 +260,7 @@ pub enum CacheDirective {
 
     /// Extension directive.
     ///
-    /// An unknown directives is collected into this variant with an optional argument value.
+    /// The optional argument contains the decoded value, without surrounding quotes.
     Extension(String, Option<String>),
 }
 
@@ -286,22 +290,77 @@ impl fmt::Display for CacheDirective {
             StaleIfError => "stale-if-error",
 
             Extension(name, None) => name.as_str(),
-            Extension(name, Some(arg)) => return write!(f, "{name}={arg}"),
+            Extension(name, Some(arg)) => {
+                write!(f, "{name}=")?;
+                return fmt_argument(f, arg);
+            }
         };
 
         f.write_str(dir_str)
     }
 }
 
+// RFC 9110 §5.6.2
+fn is_token(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+}
+
+fn fmt_argument(f: &mut fmt::Formatter<'_>, arg: &str) -> fmt::Result {
+    if is_token(arg) {
+        return f.write_str(arg);
+    }
+
+    f.write_char('"')?;
+
+    for ch in arg.chars() {
+        if matches!(ch, '"' | '\\') {
+            f.write_char('\\')?;
+        }
+
+        f.write_char(ch)?;
+    }
+
+    f.write_char('"')
+}
+
+fn parse_argument(arg: &str) -> Option<Cow<'_, str>> {
+    if is_token(arg) {
+        return Some(Cow::Borrowed(arg));
+    }
+
+    let inner = arg.strip_prefix('"')?.strip_suffix('"')?;
+    let mut chars = inner.chars();
+    let mut value = String::with_capacity(inner.len());
+
+    while let Some(ch) = chars.next() {
+        let ch = match ch {
+            '"' => return None,
+            '\\' => chars.next()?,
+            ch => ch,
+        };
+
+        if ch.is_ascii_control() && ch != '\t' {
+            return None;
+        }
+
+        value.push(ch);
+    }
+
+    Some(Cow::Owned(value))
+}
+
 impl str::FromStr for CacheDirective {
+    // TODO: Replace Option<ParseIntError> with a dedicated error type that distinguishes
+    // invalid directive names, malformed arguments, and invalid integers.
     type Err = Option<<u32 as str::FromStr>::Err>;
 
     fn from_str(dir: &str) -> Result<Self, Self::Err> {
         use CacheDirective::*;
 
         match dir {
-            "" => Err(None),
-
             "no-cache" => Ok(NoCache),
             "no-store" => Ok(NoStore),
             "no-transform" => Ok(NoTransform),
@@ -316,23 +375,20 @@ impl str::FromStr for CacheDirective {
             "stale-while-revalidate" => Ok(StaleWhileRevalidate),
             "stale-if-error" => Ok(StaleIfError),
 
-            _ => match dir
-                .split_once('=')
-                .map(|(dir, arg)| (dir, arg.trim_matches('"')))
-            {
-                // empty argument is not allowed
-                Some((_dir, "")) => Err(None),
+            _ => match dir.split_once('=') {
+                Some((name, arg)) if is_token(name) => {
+                    let arg = parse_argument(arg).ok_or(None)?;
 
-                Some(("max-age", secs)) => secs.parse().map(MaxAge).map_err(Some),
-                Some(("max-stale", secs)) => secs.parse().map(MaxStale).map_err(Some),
-                Some(("min-fresh", secs)) => secs.parse().map(MinFresh).map_err(Some),
-                Some(("s-maxage", secs)) => secs.parse().map(SMaxAge).map_err(Some),
-
-                // unknown but correctly formatted directive+argument
-                Some((left, right)) => Ok(Extension(left.to_owned(), Some(right.to_owned()))),
-
-                // unknown directive
-                None => Ok(Extension(dir.to_owned(), None)),
+                    match name {
+                        "max-age" => arg.parse().map(MaxAge).map_err(Some),
+                        "max-stale" => arg.parse().map(MaxStale).map_err(Some),
+                        "min-fresh" => arg.parse().map(MinFresh).map_err(Some),
+                        "s-maxage" => arg.parse().map(SMaxAge).map_err(Some),
+                        _ => Ok(Extension(name.to_owned(), Some(arg.into_owned()))),
+                    }
+                }
+                None if is_token(dir) => Ok(Extension(dir.to_owned(), None)),
+                _ => Err(None),
             },
         }
     }
@@ -347,6 +403,41 @@ mod tests {
         let mut cache_ctrl = CacheControl(vec![]);
         let _: &[CacheDirective] = &cache_ctrl;
         let _: &mut [CacheDirective] = &mut cache_ctrl;
+    }
+
+    #[test]
+    fn quoted_extension_arguments() {
+        for (raw, value) in [
+            (r#"example="a, \"b\"\\""#, "a, \"b\"\\"),
+            (r#"example="""#, ""),
+            (r#"example="café""#, "café"),
+        ] {
+            let directive = raw.parse::<CacheDirective>().unwrap();
+            assert_eq!(
+                directive,
+                CacheDirective::Extension("example".to_owned(), Some(value.to_owned()))
+            );
+            assert_eq!(directive.to_string(), raw);
+        }
+    }
+
+    #[test]
+    fn invalid_directives() {
+        for raw in [
+            "télé",
+            "télé=1",
+            "a b",
+            "=1",
+            "a=",
+            "a=b c",
+            "a=café",
+            r#"a="unterminated"#,
+            r#"a="trailing\""#,
+            r#"a="b"c""#,
+            "a=\"b\nc\"",
+        ] {
+            assert!(raw.parse::<CacheDirective>().is_err(), "{raw:?}");
+        }
     }
 }
 
@@ -402,6 +493,15 @@ crate::test::header_test_module! {
             Some(CacheControl(vec![
                 CacheDirective::Extension("foo".to_owned(), None),
                 CacheDirective::Extension("bar".to_owned(), Some("baz".to_owned())),
+            ]))
+        );
+
+        header_round_trip_test!(
+            quoted_comma,
+            [br#"example="a,b", private"#],
+            Some(CacheControl(vec![
+                CacheDirective::Extension("example".to_owned(), Some("a,b".to_owned())),
+                CacheDirective::Private,
             ]))
         );
 
