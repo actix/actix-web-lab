@@ -2,9 +2,10 @@
 
 ## Unreleased
 
+## 0.30.2
+
 - Add `web::group()` and `web::Group` to apply middleware to routes and services without a common path prefix.
-- Validate `CacheDirective` names and arguments. Preserve quoted extension values and escape quotes and backslashes when formatting.
-- Require `actix-http` 3.23 to preserve commas and UTF-8 in quoted `Cache-Control` arguments.
+- Better validation of `CacheDirective` names and arguments.
 
 ## 0.30.1
 

@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "actix-web-lab"
-version = "0.30.1"
+version = "0.30.2"
 dependencies = [
  "actix-files",
  "actix-http",
