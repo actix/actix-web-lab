@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `web::group()` and `web::Group` to apply middleware to routes and services without a common path prefix.
+
 ## 0.30.1
 
 - Add `middleware::Bypass` type.

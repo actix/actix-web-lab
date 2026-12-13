@@ -1,7 +1,8 @@
-//! Apply middleware to unrelated paths without an empty scope.
+//! Add a response header to selected routes without changing their paths.
 //!
 //! Run with `cargo run -p actix-web-lab --example route_groups`.
-//! `/dashboard` and `/users/7` return an `x-group` header; `/public` does not.
+//! Responses from `/dashboard` and `/users/7` include `x-group: account`.
+//! The app registers `/public` after the group. Its response has no `x-group` header.
 
 use actix_web::{App, HttpResponse, HttpServer, middleware::DefaultHeaders, web};
 use actix_web_lab::web::group;

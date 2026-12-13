@@ -13,29 +13,22 @@ type HttpService = boxed::BoxService<ServiceRequest, ServiceResponse, Error>;
 type Wrap = Rc<dyn Fn(HttpService) -> LocalBoxFuture<'static, Result<HttpService, ()>>>;
 type Register = Box<dyn FnOnce(&mut ServiceConfig, GroupMiddleware)>;
 
-/// A collection of routes and services with common middleware and no path prefix.
+/// Routes and services that share middleware.
 ///
-/// Register with `App::configure(group.into_config())` or
-/// `Scope::configure(group.into_config())`. Children register directly in the parent,
-/// in declaration order. Unmatched requests can reach siblings and the parent default.
-/// A child scope retains its prefix matching and default service.
+/// A group leaves each path unchanged, so you can apply the same middleware to
+/// routes like `/dashboard` and `/users/{id}` without adding a common prefix.
 ///
-/// Supports routes, resources, scopes, nested groups, vectors, arrays, and tuples of
-/// up to twelve supported services. Opaque services, including macro-generated handlers, do
-/// not implement [`GroupService`]. Custom adapters can implement that trait.
+/// Pass resources, scopes, or other groups to [`group()`](crate::web::group) or
+/// [`Group::service`]. To add a single route, use [`Group::route`] to give it a path.
 ///
-/// Middleware applies to every child, regardless of builder call order. The last
-/// middleware added runs first on requests. Factories need not implement `Clone`;
-/// each child gets a separate middleware service instance. Bodies are boxed between
-/// middleware layers. Use shared state explicitly when children must share state.
-///
-/// Unlike the proposed core Actix Web group, middleware is installed through each
-/// child's public `wrap` method. It sees child resource or scope app data and runs
-/// outside middleware already installed on that child. A scope's middleware can
-/// rewrite the URI before that scope selects a route. Groups have no app data,
-/// guards, or default service of their own.
+/// Register the group by passing [`group.into_config()`](Self::into_config) to
+/// `App::configure` or `Scope::configure`.
 ///
 /// # Examples
+///
+/// Only the dashboard and user routes get the `x-group` response header.
+/// Requests to `/public` skip the group middleware.
+///
 /// ```
 /// use actix_web::{App, HttpResponse, middleware::DefaultHeaders, web};
 /// use actix_web_lab::web::group;
@@ -52,20 +45,18 @@ type Register = Box<dyn FnOnce(&mut ServiceConfig, GroupMiddleware)>;
 ///     .route("/public", web::get().to(HttpResponse::Ok));
 /// ```
 ///
-/// Children with the same type can use an array:
-/// ```
-/// use actix_web::{App, HttpResponse, middleware::DefaultHeaders, web};
-/// use actix_web_lab::web::group;
+/// # Routing
 ///
-/// let app = App::new().configure(
-///     group([
-///         web::resource("/a").to(HttpResponse::Ok),
-///         web::resource("/b").to(HttpResponse::Accepted),
-///     ])
-///     .wrap(DefaultHeaders::new().add(("x-group", "shared")))
-///     .into_config(),
-/// );
-/// ```
+/// The app or scope registers the services in the order you add them. If no service in
+/// the group matches a request, Actix Web tries the remaining routes, then the default service.
+/// A scope in the group keeps its own path prefix and default service.
+///
+/// The group has no app data, guards, or default service of its own. Group middleware
+/// can access app data from the parent and from the matched resource or scope.
+///
+/// Group middleware runs after the parent selects a service. Rewriting the URI at
+/// this point can't switch the request to another service in the group. If the
+/// selected service is a scope, the rewrite can change which route matches inside it.
 #[derive(Default)]
 pub struct Group {
     services: Vec<Register>,
@@ -86,7 +77,13 @@ impl Group {
         Self::default()
     }
 
-    /// Registers a supported child or collection of children.
+    /// Adds a resource, a scope, another group, or a collection of these.
+    ///
+    /// This method accepts the same types as [`group()`](crate::web::group).
+    /// For custom services, see [`GroupService`].
+    ///
+    /// You can't add a handler annotated with `#[get]` directly. Remove the attribute
+    /// and use [`route`](Self::route) with `web::get().to(handler)`.
     pub fn service<S: GroupService>(mut self, service: S) -> Self {
         self.services.push(Box::new(move |config, middleware| {
             service.register_group(config, middleware);
@@ -95,9 +92,30 @@ impl Group {
         self
     }
 
-    /// Registers a route, preserving its guards for parent routing.
+    /// Adds a route at `path`.
     ///
-    /// Complete the route's handler configuration before passing it here.
+    /// Set the route's guards and handler before adding it. The app or scope checks
+    /// the guards before running the group middleware. If a guard fails, Actix Web
+    /// tries the next route.
+    ///
+    /// # Examples
+    ///
+    /// Here, only `GET /item` gets the `x-group` header. A `POST /item` request
+    /// reaches the route registered after the group.
+    ///
+    /// ```
+    /// use actix_web::{App, HttpResponse, middleware::DefaultHeaders, web};
+    /// use actix_web_lab::web::Group;
+    ///
+    /// let app = App::new()
+    ///     .configure(
+    ///         Group::new()
+    ///             .route("/item", web::get().to(HttpResponse::Ok))
+    ///             .wrap(DefaultHeaders::new().add(("x-group", "read")))
+    ///             .into_config(),
+    ///     )
+    ///     .route("/item", web::post().to(HttpResponse::Created));
+    /// ```
     pub fn route(mut self, path: &str, route: Route) -> Self {
         let path = path.to_owned();
         self.services.push(Box::new(move |config, middleware| {
@@ -107,7 +125,18 @@ impl Group {
         self
     }
 
-    /// Applies middleware to every child, including children already added.
+    /// Applies middleware to every route and service in the group, including those you add later.
+    ///
+    /// On each request, the last middleware you add runs first. Group middleware runs
+    /// before the service's own middleware. If you nest groups, the outer group's
+    /// middleware runs first. Responses follow the reverse order.
+    ///
+    /// Each route, resource, or scope you add gets its own middleware instance.
+    /// Routes inside a scope share that scope's instance. If you want one request
+    /// counter for the whole group, for example, store it in app data.
+    ///
+    /// The middleware factory does not need to implement `Clone`. The group boxes
+    /// response bodies between middleware layers.
     pub fn wrap<M, B>(mut self, middleware: M) -> Self
     where
         M: Transform<
@@ -137,27 +166,30 @@ impl Group {
         self
     }
 
-    /// Converts this group into a callback for `App::configure` or `Scope::configure`.
+    /// Returns a callback you can pass to `App::configure` or `Scope::configure`.
     pub fn into_config(self) -> impl FnOnce(&mut ServiceConfig) {
         move |config| self.register_group(config, GroupMiddleware::default())
     }
 }
 
-/// A service that can register itself with group middleware.
+/// A service or collection of services you can add to a [`Group`].
 ///
-/// Implementations must apply `middleware` to each child before registering it
-/// directly in `config`. Do not introduce an empty scope: it would claim requests
-/// intended for siblings. An arbitrary `HttpServiceFactory` cannot be adapted
-/// unless its API provides a way to install middleware.
+/// To implement this trait, your service must let you apply middleware. Implementing
+/// `HttpServiceFactory` alone is not enough.
 pub trait GroupService: 'static {
-    /// Applies group middleware and registers the service in its parent.
+    /// Wrap each service with `middleware` and register it directly with `config`.
+    /// Clone `middleware` if you need to wrap more than one service.
+    ///
+    /// Avoid wrapping the services in `web::scope("")`. An empty prefix matches every
+    /// path and can prevent requests from reaching other routes.
     fn register_group(self, config: &mut ServiceConfig, middleware: GroupMiddleware);
 }
 
-/// Shared middleware factories for a group's children.
+/// The middleware a [`Group`] applies to its services.
 ///
-/// Custom [`GroupService`] adapters can pass this value to a service's `wrap` method.
-/// Clones share factories; each `new_transform` call creates fresh service instances.
+/// When you implement [`GroupService`], pass this value to the service's `wrap` method.
+/// Clones share the same factories. Each call to `new_transform` creates a new
+/// middleware instance.
 #[derive(Clone)]
 pub struct GroupMiddleware(Wrap);
 
