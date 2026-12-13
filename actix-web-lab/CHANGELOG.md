@@ -2,7 +2,21 @@
 
 ## Unreleased
 
-- Add `sse::Data::{retry, set_retry}` methods to set the connection's reconnection delay in individual data messages.
+## 0.30.1
+
+- Add `middleware::Bypass` type.
+- Add `middleware::MiddlewareExt` extension trait.
+- Add `middleware::MiddlewareExt::bypass()` to skip middleware on paths matching `regex::Regex` patterns.
+- Improve performance of `Json`, `Query`, and `UrlEncodedForm` extractors in success cases.
+
+## 0.30.0
+
+- Support generic type parameters and trait bounds in `#[derive(FromRequest)]`.
+- Fix `#[derive(FromRequest)]` when fields have unrelated attributes.
+- Fix `#[derive(FromRequest)]` for structs with one extractor field or only `#[from_request(copy_from_app_data)]` fields.
+- Fix `#[derive(FromRequest)]` field name collisions with internal macro bindings.
+- Deprecate `body::{new_infallible_body_stream, new_infallible_sized_stream}` in favor of the upstream `actix_web::body::{BodyStream, SizedStream}::from_infallible()` constructors.
+- Deprecate the `sse` module in favor of the [`actix-sse`](https://crates.io/crates/actix-sse) crate.
 
 ## 0.29.5
 

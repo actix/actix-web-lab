@@ -1,6 +1,6 @@
 {
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     flake-parts.url = "github:hercules-ci/flake-parts";
     x52 = {
       url = "github:x52dev/nix";
@@ -34,11 +34,12 @@
             pkgs.jq
             pkgs.just
             pkgs.prettier
+            pkgs.qsv
             pkgs.openssl
             pkgs.pkg-config
             pkgs.taplo
             pkgs.watchexec
-          ] ++ lib.optionals pkgs.stdenv.isDarwin [
+          ] ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
             pkgs.pkgsBuildHost.libiconv
           ];
 

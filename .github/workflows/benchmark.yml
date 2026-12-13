@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,30 +16,33 @@ concurrency:
 jobs:
   benchmarks:
     name: Run benchmarks
-    runs-on: ubuntu-latest
+    runs-on: codspeed-macro-arm64-graviton-ubuntu-22-04
+    timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Install Rust
-        uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f # v2.0.0
+        uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
         with:
           toolchain: nightly
+          cache: false
 
       - name: Install cargo-codspeed
-        uses: taiki-e/install-action@4cef1412cce204788f482e778a0b9187f9626a29 # v2.87.21
+        uses: taiki-e/install-action@v2.90.1
         with:
           tool: cargo-codspeed
 
-      - name: Build CPU and memory benchmarks
-        run: cargo codspeed build --all-features --locked -m simulation -m memory
+      - name: Build benchmarks
+        run: cargo codspeed build --all-features --locked --measurement-mode walltime --measurement-mode memory
 
-      - name: Run CPU and memory benchmarks
-        uses: CodSpeedHQ/action@0ca9cbbf4623b599a6c3ed4fc8a922942705d9f1 # v5.0.2
+      - name: Run benchmarks
+        uses: CodSpeedHQ/action@v5.8.0
         env:
           DIVAN_MIN_TIME: "1"
+          DIVAN_MAX_TIME: "1"
         with:
-          mode: simulation,memory
+          mode: walltime,memory
           run: cargo codspeed run

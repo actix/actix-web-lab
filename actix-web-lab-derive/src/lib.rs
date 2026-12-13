@@ -6,6 +6,21 @@
 use quote::{format_ident, quote};
 use syn::{DeriveInput, Ident, parse_macro_input, punctuated::Punctuated, token::Comma};
 
+fn is_copy_from_app_data_attr(attr: &syn::Attribute) -> bool {
+    attr.path().is_ident("from_request")
+        && attr
+            .parse_args::<Ident>()
+            .is_ok_and(|ident| ident == "copy_from_app_data")
+}
+
+struct ParsedField<'a> {
+    ident: &'a Ident,
+    ty: &'a syn::Type,
+    val_var: Ident,
+    fut_var: Ident,
+    copy_from_app_data: bool,
+}
+
 /// Derive a `FromRequest` implementation for an aggregate struct extractor.
 ///
 /// All fields of the struct need to implement `FromRequest` unless they are marked with annotations
@@ -60,54 +75,72 @@ pub fn derive_from_request(input: proc_macro::TokenStream) -> proc_macro::TokenS
         }
     };
 
-    let field_names_joined = fields
+    let mut parsed_fields = Vec::with_capacity(fields.len());
+
+    for (idx, field) in fields.iter().enumerate() {
+        let mut copy_from_app_data = false;
+
+        for attr in &field.attrs {
+            if attr.path().is_ident("from_request") {
+                if !is_copy_from_app_data_attr(attr) {
+                    return syn::Error::new_spanned(
+                        attr,
+                        "invalid `from_request` attribute; expected `copy_from_app_data`",
+                    )
+                    .to_compile_error()
+                    .into();
+                }
+
+                copy_from_app_data = true;
+            }
+        }
+
+        parsed_fields.push(ParsedField {
+            ident: field.ident.as_ref().unwrap(),
+            ty: &field.ty,
+            val_var: format_ident!("__field_{idx}"),
+            fut_var: format_ident!("__fut_{idx}"),
+            copy_from_app_data,
+        });
+    }
+
+    let field_inits = parsed_fields
         .iter()
-        .map(|f| f.ident.clone().unwrap())
+        .map(|f| {
+            let ParsedField { ident, val_var, .. } = f;
+            quote! { #ident: #val_var }
+        })
         .collect::<Punctuated<_, Comma>>();
 
     // i.e., field has no special handling, it's just extracted using its FromRequest impl
-    let fut_fields = fields.iter().filter(|field| {
-        field.attrs.is_empty()
-            || field
-                .attrs
-                .iter()
-                .any(|attr| attr.parse_args::<Ident>().is_err())
-    });
+    let fut_fields = parsed_fields.iter().filter(|f| !f.copy_from_app_data);
 
     let field_fut_names_joined = fut_fields
         .clone()
-        .map(|f| format_ident!("{}_fut", f.ident.clone().unwrap()))
+        .map(|f| &f.fut_var)
         .collect::<Punctuated<_, Comma>>();
 
     let field_post_fut_names_joined = fut_fields
         .clone()
-        .map(|f| f.ident.clone().unwrap())
+        .map(|f| &f.val_var)
         .collect::<Punctuated<_, Comma>>();
 
-    let field_futs = fut_fields.clone().map(|field| {
-        let syn::Field { ident, ty, .. } = field;
-
-        let varname = format_ident!("{}_fut", ident.clone().unwrap());
+    let field_futs = fut_fields.map(|f| {
+        let ParsedField { ty, fut_var, .. } = f;
 
         quote! {
-            let #varname = <#ty>::from_request(&req, pl).map_err(Into::into);
+            let #fut_var = <#ty>::from_request(&req, pl).map_err(Into::into);
         }
     });
 
-    let fields_copied_from_app_data = fields
+    let fields_copied_from_app_data = parsed_fields
         .iter()
-        .filter(|field| {
-            field.attrs.iter().any(|attr| {
-                attr.parse_args::<Ident>().is_ok_and(|ident| ident == "copy_from_app_data")
-            })
-        })
-        .map(|field| {
-            let syn::Field { ident, ty, .. } = field;
-
-            let varname = ident.clone().unwrap();
+        .filter(|f| f.copy_from_app_data)
+        .map(|f| {
+            let ParsedField { ty, val_var, .. } = f;
 
             quote! {
-                let #varname = if let Some(st) = req.app_data::<#ty>().copied() {
+                let #val_var = if let Some(st) = req.app_data::<#ty>().copied() {
                     st
                 } else {
                     ::actix_web_lab::__reexports::tracing::debug!(
@@ -129,8 +162,50 @@ pub fn derive_from_request(input: proc_macro::TokenStream) -> proc_macro::TokenS
             }
         });
 
+    let body_fut = if field_post_fut_names_joined.is_empty() {
+        quote! {
+            ::std::boxed::Box::pin(async move {
+                ::std::result::Result::Ok(Self { #field_inits })
+            })
+        }
+    } else {
+        quote! {
+            ::std::boxed::Box::pin(
+                async move { try_join!( #field_fut_names_joined ) }
+                    .map_ok(move |( #field_post_fut_names_joined, )| Self { #field_inits })
+            )
+        }
+    };
+
+    let mut generics = input.generics.clone();
+    if !input.generics.params.is_empty() {
+        let where_clause = generics.make_where_clause();
+
+        for param in input.generics.type_params() {
+            let ident = &param.ident;
+            where_clause
+                .predicates
+                .push(syn::parse_quote!(#ident: 'static));
+        }
+
+        for f in &parsed_fields {
+            let ty = f.ty;
+            if f.copy_from_app_data {
+                where_clause
+                    .predicates
+                    .push(syn::parse_quote!(#ty: ::std::marker::Copy));
+            } else {
+                where_clause
+                    .predicates
+                    .push(syn::parse_quote!(#ty: ::actix_web::FromRequest));
+            }
+        }
+    }
+
+    let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+
     let output = quote! {
-        impl ::actix_web::FromRequest for #name {
+        impl #impl_generics ::actix_web::FromRequest for #name #ty_generics #where_clause {
             type Error = ::actix_web::Error;
             type Future = ::std::pin::Pin<::std::boxed::Box<
                 dyn ::std::future::Future<Output = ::std::result::Result<Self, Self::Error>>
@@ -145,11 +220,8 @@ pub fn derive_from_request(input: proc_macro::TokenStream) -> proc_macro::TokenS
 
                 #(#field_futs)*
 
-                ::std::boxed::Box::pin(
-                    async move { try_join!( #field_fut_names_joined ) }
-                        .map_ok(move |( #field_post_fut_names_joined )| Self { #field_names_joined })
-                )
-           }
+                #body_fut
+            }
         }
     };
 

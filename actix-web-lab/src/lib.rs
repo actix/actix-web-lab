@@ -18,13 +18,14 @@
 //!   of time so you can migrate.
 //! - Migrating will often be as easy as dropping the `_lab` suffix from imports when migrating.
 //!
-//! [examples]: https://github.com/robjtede/actix-web-lab/tree/HEAD/actix-web-lab/examples
+//! [examples]: https://github.com/actix/actix-web-lab/tree/HEAD/actix-web-lab/examples
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod body_async_write;
 mod body_channel;
 mod body_limit;
+mod bypass;
 mod bytes;
 mod cache_control;
 mod catch_panic;
@@ -45,6 +46,7 @@ mod lazy_data;
 mod lazy_data_shared;
 mod load_shed;
 mod local_data;
+mod middleware_ext;
 mod middleware_map_response;
 mod middleware_map_response_body;
 #[cfg(feature = "msgpack")]
@@ -80,6 +82,11 @@ pub mod guard;
 pub mod header;
 pub mod middleware;
 pub mod respond;
+// Unit tests inherit the deprecation and trigger warnings in the generated test harness.
+#[cfg_attr(
+    not(test),
+    deprecated(since = "0.29.6", note = "Use the `actix-sse` crate instead.")
+)]
 pub mod sse;
 pub mod test;
 pub mod util;
