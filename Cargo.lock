@@ -206,9 +206,9 @@ dependencies = [
 
 [[package]]
 name = "actix-server"
-version = "2.10.0"
+version = "2.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e296908c4d6f3a191e6b9873dbdfec8023350a89129d2b470f61d17233931ee"
+checksum = "7c8ba78eaeaa2d294e410bc2d7933b5874db106d8e8569ee9c65b4b8bc6edba7"
 dependencies = [
  "actix-rt",
  "actix-service",
