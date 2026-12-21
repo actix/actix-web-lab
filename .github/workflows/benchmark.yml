@@ -3,7 +3,23 @@ name: Benchmark
 on:
   push:
     branches: [main]
+    paths:
+      - .github/workflows/benchmark.yml
+      - .cargo/config.toml
+      - Cargo.toml
+      - Cargo.lock
+      - actix-web-lab/Cargo.toml
+      - actix-web-lab/benches/**
+      - actix-web-lab/src/**
   pull_request:
+    # Skip pull requests that change only Cargo.lock.
+    paths:
+      - .github/workflows/benchmark.yml
+      - .cargo/config.toml
+      - Cargo.toml
+      - actix-web-lab/Cargo.toml
+      - actix-web-lab/benches/**
+      - actix-web-lab/src/**
 
 permissions:
   contents: read
