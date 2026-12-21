@@ -1,6 +1,6 @@
 # Performance benchmarks
 
-The CodSpeed workflow runs CPU simulation and memory profiling on pull requests and pushes to `main`. Both instruments use the same benchmark cases.
+The [CodSpeed workflow](.github/workflows/benchmark.yml) measures wall time and memory use on pull requests and pushes to `main` that change the `actix-web-lab` source or benchmarks, the crate or workspace manifest, the Cargo configuration, or the workflow itself. Changes to `Cargo.lock` alone trigger benchmarks only on pushes to `main`.
 
 Run `just bench-test` to validate every workload once without collecting timings. Use `nix develop -c just bench-test` if local build tools are missing.
 
