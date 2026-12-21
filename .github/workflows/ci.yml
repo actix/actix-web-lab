@@ -62,12 +62,12 @@ jobs:
       - name: Wait for Rust
         wait: rust
 
-      - name: Install just,cargo-hack,cargo-nextest,cargo-ci-cache-clean
+      - name: Install just,cargo-hack,cargo-nextest
         uses: taiki-e/install-action@v2.90.1
         env:
           LD_LIBRARY_PATH: ""
         with:
-          tool: just,cargo-hack,cargo-nextest,cargo-ci-cache-clean
+          tool: just,cargo-hack,cargo-nextest
 
       - name: Wait for Nix devshell
         wait: devshell
@@ -79,9 +79,6 @@ jobs:
       - name: tests
         timeout-minutes: 60
         run: just test-no-docs
-
-      - name: CI cache clean
-        run: cargo-ci-cache-clean
 
   rustdoc:
     name: Documentation Tests
