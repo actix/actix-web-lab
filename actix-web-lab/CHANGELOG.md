@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.30.3
+
+- No significant changes since `0.30.2`.
+
 ## 0.30.2
 
 - Add `web::group()` and `web::Group` to apply middleware to routes and services without a common path prefix.
