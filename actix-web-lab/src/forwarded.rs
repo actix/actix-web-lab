@@ -421,7 +421,8 @@ mod tests {
                 Some("example.com".to_owned()),
                 Some("https".to_owned()),
             );
-            assert!(fwd.try_into_value().is_err(), "for payload: {payload:?}");
+            fwd.try_into_value()
+                .expect_err("invalid `for` value should be rejected");
 
             let fwd = Forwarded::new(
                 None,
@@ -429,22 +430,23 @@ mod tests {
                 Some("example.com".to_owned()),
                 Some("https".to_owned()),
             );
-            assert!(
-                fwd.try_into_value().is_err(),
-                "multi-for payload: {payload:?}"
-            );
+            fwd.try_into_value()
+                .expect_err("invalid multi-hop `for` value should be rejected");
 
             // `by` parameter
             let fwd = Forwarded::new(Some(payload.to_owned()), vec![], None, None);
-            assert!(fwd.try_into_value().is_err(), "by payload: {payload:?}");
+            fwd.try_into_value()
+                .expect_err("invalid `by` value should be rejected");
 
             // `host` parameter
             let fwd = Forwarded::new(None, vec![], Some(payload.to_owned()), None);
-            assert!(fwd.try_into_value().is_err(), "host payload: {payload:?}");
+            fwd.try_into_value()
+                .expect_err("invalid `host` value should be rejected");
 
             // `proto` parameter
             let fwd = Forwarded::new(None, vec![], None, Some(payload.to_owned()));
-            assert!(fwd.try_into_value().is_err(), "proto payload: {payload:?}");
+            fwd.try_into_value()
+                .expect_err("invalid `proto` value should be rejected");
         }
     }
 
