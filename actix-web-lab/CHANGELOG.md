@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject quotes, backslashes, delimiters, and control characters when serializing `Forwarded` header values, and respect quoted strings when parsing `Forwarded` headers.
+
 ## 0.30.2
 
 - Add `web::group()` and `web::Group` to apply middleware to routes and services without a common path prefix.
