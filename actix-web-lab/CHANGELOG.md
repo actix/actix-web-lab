@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.30.3
+
 - Reject quotes, backslashes, delimiters, and control characters when serializing `Forwarded` header values, and respect quoted strings when parsing `Forwarded` headers.
 
 ## 0.30.2
