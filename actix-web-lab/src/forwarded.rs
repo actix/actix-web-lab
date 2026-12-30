@@ -2,12 +2,12 @@
 //!
 //! See [`Forwarded`] docs.
 
-use std::{convert::Infallible, str};
+use std::{borrow::Cow, convert::Infallible, str};
 
-use actix_web::{
+use actix_http::{
     HttpMessage,
     error::ParseError,
-    http::header::{self, Header, HeaderName, HeaderValue, TryIntoHeaderValue},
+    header::{self, Header, HeaderName, HeaderValue, TryIntoHeaderValue},
 };
 use itertools::Itertools as _;
 
@@ -127,6 +127,46 @@ impl Forwarded {
         self.by.is_none() && self.r#for.is_empty() && self.host.is_none() && self.proto.is_none()
     }
 
+    /// Parses parameters from a single `Forwarded` header field line into `self`.
+    fn parse_line(&mut self, line: &str) {
+        for (name, val) in header::split_value(line.as_bytes(), ";,")
+            .filter_map(|pair| str::from_utf8(pair).ok()?.split_once('='))
+        {
+            let val = val.trim();
+
+            let parsed = if val.contains('"') {
+                header::parse_parameter_value(val)
+            } else {
+                // Continue to accept unquoted addresses and hosts with ports.
+                (!val.is_empty()).then_some(Cow::Borrowed(val))
+            };
+
+            let Some(val) = parsed else {
+                continue;
+            };
+
+            match name.trim().to_lowercase().as_str() {
+                "by" => {
+                    // multiple values on other properties have no defined semantics
+                    self.by.get_or_insert_with(|| val.into_owned());
+                }
+                "for" => {
+                    // parameter order is defined to be client first and last proxy last
+                    self.r#for.push(val.into_owned());
+                }
+                "host" => {
+                    // multiple values on other properties have no defined semantics
+                    self.host.get_or_insert_with(|| val.into_owned());
+                }
+                "proto" => {
+                    // multiple values on other properties have no defined semantics
+                    self.proto.get_or_insert_with(|| val.into_owned());
+                }
+                _ => continue,
+            }
+        }
+    }
+
     // TODO: parse with trusted IP ranges fn
 }
 
@@ -135,52 +175,16 @@ impl str::FromStr for Forwarded {
 
     #[inline]
     fn from_str(val: &str) -> Result<Self, Self::Err> {
-        let mut by = None;
-        let mut host = None;
-        let mut proto = None;
-        let mut r#for = vec![];
+        let mut forwarded = Self {
+            by: None,
+            r#for: vec![],
+            host: None,
+            proto: None,
+        };
 
-        // "for=1.2.3.4, for=5.6.7.8; scheme=https"
-        for (name, val) in val
-            .split(';')
-            // ["for=1.2.3.4, for=5.6.7.8", " proto=https"]
-            .flat_map(|vals| vals.split(','))
-            // ["for=1.2.3.4", " for=5.6.7.8", " proto=https"]
-            .flat_map(|pair| {
-                let mut items = pair.trim().splitn(2, '=');
-                Some((items.next()?, items.next()?))
-            })
-        {
-            // [(name , val      ), ...                                    ]
-            // [("for", "1.2.3.4"), ("for", "5.6.7.8"), ("scheme", "https")]
+        forwarded.parse_line(val);
 
-            match name.trim().to_lowercase().as_str() {
-                "by" => {
-                    // multiple values on other properties have no defined semantics
-                    by.get_or_insert_with(|| unquote(val));
-                }
-                "for" => {
-                    // parameter order is defined to be client first and last proxy last
-                    r#for.push(unquote(val));
-                }
-                "host" => {
-                    // multiple values on other properties have no defined semantics
-                    host.get_or_insert_with(|| unquote(val));
-                }
-                "proto" => {
-                    // multiple values on other properties have no defined semantics
-                    proto.get_or_insert_with(|| unquote(val));
-                }
-                _ => continue,
-            };
-        }
-
-        Ok(Self {
-            by: by.map(str::to_owned),
-            r#for: r#for.into_iter().map(str::to_owned).collect(),
-            host: host.map(str::to_owned),
-            proto: proto.map(str::to_owned),
-        })
+        Ok(forwarded)
     }
 }
 
@@ -190,6 +194,22 @@ impl TryIntoHeaderValue for Forwarded {
     fn try_into_value(self) -> Result<HeaderValue, Self::Error> {
         if self.has_no_info() {
             return Ok(HeaderValue::from_static(""));
+        }
+
+        if let Some(by) = &self.by {
+            validate_forwarded_value(by)?;
+        }
+
+        for ident in &self.r#for {
+            validate_forwarded_value(ident)?;
+        }
+
+        if let Some(host) = &self.host {
+            validate_forwarded_value(host)?;
+        }
+
+        if let Some(proto) = &self.proto {
+            validate_forwarded_value(proto)?;
         }
 
         let r#for = if self.r#for.is_empty() {
@@ -204,8 +224,9 @@ impl TryIntoHeaderValue for Forwarded {
             Some(value)
         };
 
-        // it has been chosen to quote all values to avoid overhead of detecting whether quotes are
-        // needed or not in the case values containing IPv6 addresses, for example
+        // Quote all values to avoid checking whether each value needs quotes (for example, IPv6
+        // addresses). Values are validated above so they cannot break out of quotes or inject
+        // extra parameters.
 
         self.by
             .map(|by| format!("by=\"{by}\""))
@@ -224,29 +245,44 @@ impl Header for Forwarded {
     }
 
     fn parse<M: HttpMessage>(msg: &M) -> Result<Self, ParseError> {
-        let combined = msg
+        let mut forwarded = Self {
+            by: None,
+            r#for: vec![],
+            host: None,
+            proto: None,
+        };
+
+        let mut has_header = false;
+
+        for line in msg
             .headers()
             .get_all(Self::name())
             .filter_map(|hdr| hdr.to_str().ok())
-            .filter_map(|hdr_str| match hdr_str.trim() {
-                "" => None,
-                val => Some(val),
-            })
-            .collect::<Vec<_>>();
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+        {
+            has_header = true;
+            forwarded.parse_line(line);
+        }
 
-        if combined.is_empty() {
+        if !has_header {
             return Err(ParseError::Header);
         }
 
-        // pass to FromStr impl as if it were one concatenated header with semicolon joiners
-        // https://www.rfc-editor.org/info/rfc7239/#section-7.1
-        combined.join(";").parse().map_err(|_| ParseError::Header)
+        Ok(forwarded)
     }
 }
 
-/// Trim whitespace then any quote marks.
-fn unquote(val: &str) -> &str {
-    val.trim().trim_start_matches('"').trim_end_matches('"')
+/// Rejects characters that can break quoted-string framing or inject `Forwarded` parameters.
+fn validate_forwarded_value(val: &str) -> Result<(), header::InvalidHeaderValue> {
+    if val
+        .bytes()
+        .any(|b| matches!(b, b'"' | b'\\' | b';' | b',') || b.is_ascii_control())
+    {
+        return Err(HeaderValue::from_bytes(b"\0").unwrap_err());
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
@@ -363,5 +399,110 @@ mod tests {
         assert_eq!(fwd.for_client().unwrap(), "192.0.2.60");
 
         assert_parse_eq::<Forwarded, _, _>(["for=192.0.2.60, for=198.51.100.17"], fwd);
+    }
+
+    #[test]
+    fn reject_parameter_injection_on_serialize() {
+        let payloads = [
+            "1.2.3.4\"; host=\"evil.example",
+            "1.2.3.4; host=evil.example",
+            "1.2.3.4, for=5.6.7.8",
+            "1.2.3.4\\",
+            "1.2.3.4\r\nX-Injected: 1",
+            "1.2.3.4\t",
+            "1.2.3.4\x7f",
+        ];
+
+        for payload in payloads {
+            // `for` parameter (single and multi-hop)
+            let fwd = Forwarded::new(
+                None,
+                vec![payload.to_owned()],
+                Some("example.com".to_owned()),
+                Some("https".to_owned()),
+            );
+            fwd.try_into_value()
+                .expect_err("invalid `for` value should be rejected");
+
+            let fwd = Forwarded::new(
+                None,
+                vec!["192.0.2.60".to_owned(), payload.to_owned()],
+                Some("example.com".to_owned()),
+                Some("https".to_owned()),
+            );
+            fwd.try_into_value()
+                .expect_err("invalid multi-hop `for` value should be rejected");
+
+            // `by` parameter
+            let fwd = Forwarded::new(Some(payload.to_owned()), vec![], None, None);
+            fwd.try_into_value()
+                .expect_err("invalid `by` value should be rejected");
+
+            // `host` parameter
+            let fwd = Forwarded::new(None, vec![], Some(payload.to_owned()), None);
+            fwd.try_into_value()
+                .expect_err("invalid `host` value should be rejected");
+
+            // `proto` parameter
+            let fwd = Forwarded::new(None, vec![], None, Some(payload.to_owned()));
+            fwd.try_into_value()
+                .expect_err("invalid `proto` value should be rejected");
+        }
+    }
+
+    #[test]
+    fn parse_quoted_delimiters_and_escapes() {
+        assert_parse_eq::<Forwarded, _, _>(
+            [r#"for="1.2.3.4\"; host=\"evil.example"; host="example.com"; proto="https""#],
+            Forwarded {
+                by: None,
+                r#for: vec![r#"1.2.3.4"; host="evil.example"#.to_owned()],
+                host: Some("example.com".to_owned()),
+                proto: Some("https".to_owned()),
+            },
+        );
+
+        assert_parse_eq::<Forwarded, _, _>(
+            [r#"ext="a; host=evil.example, for=9.9.9.9"; for=1.2.3.4; host=example.com"#],
+            Forwarded {
+                by: None,
+                r#for: vec!["1.2.3.4".to_owned()],
+                host: Some("example.com".to_owned()),
+                proto: None,
+            },
+        );
+
+        assert_parse_eq::<Forwarded, _, _>(
+            [r#"for="a\\b""#],
+            Forwarded {
+                r#for: vec![r#"a\b"#.to_owned()],
+                ..Forwarded::default()
+            },
+        );
+
+        // Malformed parameter values are skipped, and an unclosed quote in one header line does
+        // not swallow subsequent header lines.
+        assert_parse_eq::<Forwarded, _, _>([r#"for="unterminated"#], Forwarded::default());
+        assert_parse_eq::<Forwarded, _, _>(
+            [
+                r#"host="example.org"extra;for="unterminated;proto=http"#,
+                "host=example.com;for=192.0.2.1;proto=https",
+            ],
+            Forwarded {
+                by: None,
+                r#for: vec!["192.0.2.1".to_owned()],
+                host: Some("example.com".to_owned()),
+                proto: Some("https".to_owned()),
+            },
+        );
+        assert_parse_eq::<Forwarded, _, _>(
+            ["for=192.0.2.1:4711;host=example.com:8080"],
+            Forwarded {
+                by: None,
+                r#for: vec!["192.0.2.1:4711".to_owned()],
+                host: Some("example.com:8080".to_owned()),
+                proto: None,
+            },
+        );
     }
 }
