@@ -11,7 +11,7 @@ use actix_web::{
 use actix_web_lab::extract::{Json, RequestSignature, RequestSignatureScheme};
 use ed25519_dalek::{Signature, StreamVerifier, VerifyingKey};
 use hex_literal::hex;
-use rustls::{ServerConfig, pki_types::PrivateKeyDer};
+use rustls::{ServerConfig, crypto::aws_lc_rs, pki_types::PrivateKeyDer};
 use rustls_pemfile::{certs, pkcs8_private_keys};
 use tracing::info;
 
@@ -129,8 +129,10 @@ async fn main() -> io::Result<()> {
 }
 
 fn load_rustls_config() -> rustls::ServerConfig {
-    // init server config builder with safe defaults
-    let config = ServerConfig::builder().with_no_client_auth();
+    let config = ServerConfig::builder_with_provider(aws_lc_rs::default_provider().into())
+        .with_safe_default_protocol_versions()
+        .expect("Provider must support the default TLS versions")
+        .with_no_client_auth();
 
     // load TLS key/cert files
     let cert_file = &mut io::BufReader::new(File::open("fullchain.pem").unwrap());
