@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.30.4
+
+- No significant changes since `0.30.3`.
+
 ## 0.30.3
 
 - Reject quotes, backslashes, delimiters, and control characters when serializing `Forwarded` header values, and respect quoted strings when parsing `Forwarded` headers. [GHSA-5g65-v2hj-hxq9](https://github.com/actix/actix-web-lab/security/advisories/GHSA-5g65-v2hj-hxq9)
