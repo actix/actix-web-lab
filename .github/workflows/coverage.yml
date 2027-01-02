@@ -42,7 +42,7 @@ jobs:
         wait: rust
 
       - name: Install just, cargo-llvm-cov
-        uses: taiki-e/install-action@v2.90.1
+        uses: taiki-e/install-action@v2.91.13
         env:
           LD_LIBRARY_PATH: ""
         with:
